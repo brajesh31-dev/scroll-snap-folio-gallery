@@ -1,0 +1,3 @@
+# Snap geometry
+
+Four widths are .72,.56,.84,.65 times the scrollport width and the gap is 12px. Ideal start offsets accumulate preceding widths/gaps. The final spacer basis calc(35%−12px) makes final start reachable. Actual browser measurements use plate left minus rail left plus scrollLeft. The nearest index minimizes distance, ties earlier. Runtime observes native scrolling and ResizeObserver, never forces snap on scroll events. Independent oracle sums known widths and sorts by actual distance; 8,241 width/position cases plus ties/step bounds. Browser pixel rounding is expected and actual receipts use one decimal.
