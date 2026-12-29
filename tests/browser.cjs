@@ -91,13 +91,39 @@ async function journey(browser,url,width,motion) {
     assert.equal(await l("progress").evaluate(e=>e.value),q.i+1);
     return g;
   }
+  async function bookmark(index){
+    const want=(index+1)+" / "+["Fold","Grain","Panel","Edge"][index];
+    await l("save").scrollIntoViewIfNeeded();
+    await settled(index);
+    await page.evaluate(()=>{
+      window.proofClick=null;
+      document.addEventListener("click",e=>{
+        window.proofClick={target:e.target.closest("button")?.id??null,
+          left:document.getElementById("rail").scrollLeft};
+      },{capture:true,once:true});
+    });
+    await l("save").click();
+    try{
+      await page.waitForFunction(want=>document.getElementById("bookmark").textContent===want,
+        want,{timeout:5000});
+    }catch(e){
+      const g=await rail.evaluate(r=>({left:r.scrollLeft,
+        current:[...r.querySelectorAll(".plate")].findIndex(x=>x.matches('[aria-current="true"]')),
+        focused:document.activeElement?.id,bookmark:document.getElementById("bookmark").textContent,
+        capture:window.proofClick}));
+      throw Error("Bookmark click after actual settled geometry: "+JSON.stringify({width,motion,want,...g}));
+    }
+    assert.equal(await page.evaluate(()=>window.proofClick?.target),"save");
+    await text("bookmark",want);
+    await settled(index);
+  }
   await settled(0);await text("bookmark","1 / Fold");
   assert.equal(await l("prev").isDisabled(),true);
   if(width<=390)await l("next").tap();else await l("next").click();
   await settled(1);await text("bookmark","1 / Fold");
-  await l("save").click();await text("bookmark","2 / Grain");
+  await bookmark(1);
   await l("next").click();const beforeResize=await settled(2);
-  await l("save").click();await text("bookmark","3 / Panel");
+  await bookmark(2);
   const newWidth=width<768?width+45:width-80;
   await page.setViewportSize({width:newWidth,height:850});
   const resized=await settled(2);
