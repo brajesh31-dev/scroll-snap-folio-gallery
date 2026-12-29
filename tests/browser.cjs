@@ -1,0 +1,139 @@
+const assert=require("node:assert/strict");
+const fs=require("node:fs");
+const path=require("node:path");
+const http=require("node:http");
+const {chromium}=require("playwright");
+const root=path.resolve(__dirname,"../site");
+const prefix="/scroll-snap-folio-gallery/";
+const files=fs.readdirSync(root,{recursive:true});
+const known=new Set(files.filter(f=>fs.statSync(path.join(root,f)).isFile()));
+const mime={".html":"text/html",".mjs":"text/javascript",".css":"text/css",
+  ".svg":"image/svg+xml",".xml":"application/xml",".txt":"text/plain"};
+const server=http.createServer((req,res)=>{
+  const u=new URL(req.url,"http://localhost");
+  let file=u.pathname===prefix?"index.html":
+    u.pathname.startsWith(prefix)?u.pathname.slice(prefix.length):"";
+  const ok=known.has(file);
+  if(!ok) file="404.html";
+  res.writeHead(ok?200:404,{"Content-Type":mime[path.extname(file)]||"text/plain"});
+  res.end(fs.readFileSync(path.join(root,file)));
+});
+async function fit(page,width,motion) {
+  const f=await page.evaluate(()=>{
+    const offenders=[...document.querySelectorAll("body *")].filter(e=>{
+      const r=e.getBoundingClientRect();
+      return r.width>0&&r.height>0&&r.right>innerWidth+.5;
+    }).slice(0,10).map(e=>({tag:e.tagName,id:e.id,
+      right:Math.round(e.getBoundingClientRect().right)}));
+    return {ok:document.documentElement.scrollWidth<=innerWidth,
+      viewport:innerWidth,scroll:document.documentElement.scrollWidth,offenders};
+  });
+  assert.equal(f.ok,true,"Viewport "+width+" "+motion+" "+JSON.stringify(f));
+}
+async function journey(browser,url,width,motion) {
+  const ctx=await browser.newContext({
+    viewport:{width,height:850},hasTouch:width<=390,reducedMotion:motion
+  });
+  const page=await ctx.newPage(),errors=[];
+  page.on("pageerror",e=>errors.push(e.message));
+  for(const route of ["","work.html","method.html","studio.html","privacy.html"]) {
+    assert.equal((await page.goto(url+route)).status(),200);
+    assert.equal(await page.locator("main h1").count(),1);
+    await fit(page,width,motion);
+    for(const img of await page.locator("main img").all()){
+      await img.waitFor({state:"visible"});
+      assert.ok(await img.evaluate(x=>x.complete&&x.naturalWidth>0));
+    }
+  }
+  assert.equal((await page.goto(url+"bench.html")).status(),200);
+  const l=id=>page.locator("#"+id);
+  const text=async(id,x)=>assert.equal(await l(id).textContent(),String(x));
+  const rail=l("rail");
+  async function settled(index=null,previous=null){
+    await page.waitForFunction(async({index,previous})=>{
+      const r=document.getElementById("rail"),left=r.getBoundingClientRect().left;
+      const before=r.scrollLeft;
+      const offsets=[...r.querySelectorAll(".plate")].map(e=>
+        e.getBoundingClientRect().left-left+before);
+      const order=offsets.map((v,i)=>({i,d:Math.abs(v-before)}))
+        .sort((a,b)=>a.d-b.d||a.i-b.i);
+      if(order[0].d>1.6||(index!==null&&order[0].i!==index)||
+        (previous!==null&&Math.abs(before-previous)<3))return false;
+      for(let i=0;i<3;i++)await new Promise(requestAnimationFrame);
+      return Math.abs(r.scrollLeft-before)<.1;
+    },{index,previous},{timeout:12000});
+    const g=await rail.evaluate(r=>{
+      const left=r.getBoundingClientRect().left,s=r.scrollLeft;
+      return {s,w:r.clientWidth,max:r.scrollWidth-r.clientWidth,
+        snap:getComputedStyle(r).scrollSnapType,
+        offsets:[...r.querySelectorAll(".plate")].map(e=>
+          e.getBoundingClientRect().left-left+s),
+        widths:[...r.querySelectorAll(".plate")].map(e=>e.getBoundingClientRect().width),
+        selected:[...r.querySelectorAll(".plate")].findIndex(e=>e.matches('[aria-current="true"]'))
+      };
+    });
+    assert.ok(g.snap.includes("x")&&g.snap.includes("mandatory"));
+    assert.ok(g.max>0);
+    const fractions=[.72,.56,.84,.65];
+    for(let i=0;i<4;i++){
+      assert.ok(Math.abs(g.widths[i]-g.w*fractions[i])<1.2);
+      const expected=g.widths.slice(0,i).reduce((a,b)=>a+b,0)+12*i;
+      assert.ok(Math.abs(g.offsets[i]-expected)<1.2);
+    }
+    assert.ok(Math.abs(g.max-g.offsets[3])<1.6);
+    const q=g.offsets.map((v,i)=>({i,d:Math.abs(v-g.s)}))
+      .sort((a,b)=>a.d-b.d||a.i-b.i)[0];
+    assert.equal(g.selected,q.i);assert.ok(q.d<1.6);
+    await text("selected",(q.i+1)+" / "+["Fold","Grain","Panel","Edge"][q.i]);
+    await text("position",g.s.toFixed(1)+" px");
+    await text("target",g.offsets[q.i].toFixed(1)+" px");
+    await text("distance",q.d.toFixed(1)+" px");
+    assert.equal(await l("progress").evaluate(e=>e.value),q.i+1);
+    return g;
+  }
+  await settled(0);await text("bookmark","1 / Fold");
+  assert.equal(await l("prev").isDisabled(),true);
+  if(width<=390)await l("next").tap();else await l("next").click();
+  await settled(1);await text("bookmark","1 / Fold");
+  await l("save").click();await text("bookmark","2 / Grain");
+  await l("next").click();const beforeResize=await settled(2);
+  await l("save").click();await text("bookmark","3 / Panel");
+  const newWidth=width<768?width+45:width-80;
+  await page.setViewportSize({width:newWidth,height:850});
+  const resized=await settled(2);
+  assert.ok(Math.abs(resized.offsets[2]-beforeResize.offsets[2])>5);
+  await fit(page,newWidth,motion);
+  await page.setViewportSize({width,height:850});await settled(2);
+  await l("next").click();await settled(3);
+  assert.equal(await l("next").isDisabled(),true);
+  await l("restore").click();await settled(2);
+  await l("undo").click();await settled(1);await text("bookmark","2 / Grain");
+  await l("reset").click();await settled(0);await text("bookmark","1 / Fold");
+  assert.equal(await l("undo").isDisabled(),true);
+  await rail.focus();assert.ok(await rail.evaluate(e=>document.activeElement===e));
+  await page.keyboard.press("ArrowRight");
+  await settled(null,0);
+  await l("reset").click();await settled(0);
+  await rail.evaluate(e=>e.scrollBy({left:e.clientWidth,behavior:"instant"}));
+  await settled(null,0);
+  await fit(page,width,motion);
+  assert.equal((await page.goto(url+"work.html")).status(),200);
+  await page.locator('a[href="bench.html?study=edge"]').click();
+  await settled(3);await text("bookmark","4 / Edge");
+  await fit(page,width,motion);
+  assert.equal((await page.goto(url+"missing")).status(),404);
+  assert.equal(await page.locator("main h1").count(),1);
+  await fit(page,width,motion);assert.deepEqual(errors,[]);
+  await ctx.close();
+}
+(async()=>{
+  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,
+    headless:true,args:["--no-sandbox"]});
+  try{
+    const url="http://127.0.0.1:"+server.address().port+prefix;
+    for(const width of [320,390,768,1280])
+      for(const motion of ["reduce","no-preference"])await journey(browser,url,width,motion);
+    console.log("Eight hosted native scroll snap journeys passed.");
+  }finally{await browser.close();server.close();}
+})().catch(e=>{console.error(e);server.close();process.exitCode=1;});
