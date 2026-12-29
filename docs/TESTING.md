@@ -1,0 +1,3 @@
+# Verification
+
+Node model fixture checks 8,241 width/position combinations, independent accumulation and nearest sort, tie and boundary stepping. Pinned browser test with existing Chrome measures actual scrollport width, card widths, gaps, scrollLeft, maximum, nearest selection and target distance; waits for actual aligned target plus stable RAF frames, no fixed sleeps. Test native keyboard/scrollBy, responsive viewport resizing, CSS re-snap, buttons/touch, bookmark/restore/undo/reset, archive and all artwork/routes, strict document-fit and custom 404/no page errors. Eight wraps at 320/390/768/1280 and both motion preferences. No hosted success claim before actual workflow.
