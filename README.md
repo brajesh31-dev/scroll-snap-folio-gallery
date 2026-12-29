@@ -57,8 +57,17 @@ flowchart LR
 ## Verification
 
 - Pure model tests all 201 integer widths 280–1280 in five-pixel increments and 41 sampled positions each (8,241 states) against independent accumulated width and sorted nearest-distance oracle; tie, step bounds and invalid-width examples.
-- Actual hosted Chromium fixture eight journeys at widths 320/390/768/1280 and two motion preferences. Inspect real scroll-snap CSS, scrollLeft, width proportions, 12px gaps, maximum scroll vs final target, actual measured offsets and selected nearest index, progress and receipts. Condition-based settle requires target alignment within subpixel tolerance and three stable animation frames. Test buttons/touch, bookmark/Restore/Undo/Reset, native keyboard and scrollBy, actual viewport resize and CSS re-snap, archive, artwork, strict document-fit checks, 404 and page errors.
+- Actual hosted Chromium fixture eight journeys at widths 320/390/768/1280 and two motion preferences. Inspect real scroll-snap CSS, scrollLeft, width proportions, 12px gaps, maximum scroll vs final target, actual measured offsets and selected nearest index, progress and receipts. Condition-based settle requires target alignment within subpixel tolerance and at least 200 ms of continuously stable geometry and matching receipt. Test buttons/touch, bookmark/Restore/Undo/Reset, native keyboard and scrollBy, actual viewport resize and CSS re-snap, archive, artwork, strict document-fit checks, 404 and page errors.
 - Pinned Pages deployment after model and browser tests, independent CodeQL with full source extraction.
+
+
+### Verified deployment, 29 December 2026
+
+At [source revision 28b57fe](https://github.com/brajesh31-dev/scroll-snap-folio-gallery/commit/28b57fefeb8c4efb98106bff3f8e176d894c93a4), [Pages verification and deployment](https://github.com/brajesh31-dev/scroll-snap-folio-gallery/actions/runs/52626682498) passed both Node tests and all eight native scroll journeys; [CodeQL](https://github.com/brajesh31-dev/scroll-snap-folio-gallery/actions/runs/52626682529) successfully extracted all four tracked JavaScript and two workflow files. Four security alert lists displayed zero open alerts at review; this is not a guarantee of absence of defects. An independent model sweep against the published source checked 1,001 integer widths from 280 to 1,280 pixels, 57,057 nearest-position cases and 183,183 assertions.
+
+A separate deployed-browser session measured a 1,239-pixel rail: Fold 0, Grain 904, Panel 1,610 (0.1 px from measured 1,609.9), Edge 2,663 of 2,663 maximum (0.4 px from measured 2,662.6). Bookmark Grain → Panel, navigate Edge, Restore Panel, Undo Grain, Reset Fold, and native ArrowRight → Grain were observed. No document horizontal overflow was observed in that session. The receipt intentionally follows the closest plate during smooth scrolling; only stable geometry represents alignment. The hosted fixture captures one actual browser-side snapshot after at least 200 ms of continuous stable geometry and matching receipts. Earlier failed proof runs prompted isolation of document-level scrolling from the native rail and correction of test observation timing, without removing geometry or interaction assertions.
+
+[Open the deployed bench](https://brajesh31-dev.github.io/scroll-snap-folio-gallery/bench.html).
 
 ## Provenance and scope
 
