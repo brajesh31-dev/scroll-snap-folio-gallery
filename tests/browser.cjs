@@ -50,28 +50,40 @@ async function journey(browser,url,width,motion) {
   const text=async(id,x)=>assert.equal(await l(id).textContent(),String(x));
   const rail=l("rail");
   async function settled(index=null,previous=null){
-    await page.waitForFunction(async({index,previous})=>{
-      const r=document.getElementById("rail"),left=r.getBoundingClientRect().left;
-      const before=r.scrollLeft;
-      const offsets=[...r.querySelectorAll(".plate")].map(e=>
-        e.getBoundingClientRect().left-left+before);
-      const order=offsets.map((v,i)=>({i,d:Math.abs(v-before)}))
-        .sort((a,b)=>a.d-b.d||a.i-b.i);
-      if(order[0].d>1.6||(index!==null&&order[0].i!==index)||
-        (previous!==null&&Math.abs(before-previous)<3))return false;
-      for(let i=0;i<3;i++)await new Promise(requestAnimationFrame);
-      return Math.abs(r.scrollLeft-before)<.1;
-    },{index,previous},{timeout:12000});
-    const g=await rail.evaluate(r=>{
-      const left=r.getBoundingClientRect().left,s=r.scrollLeft;
-      return {s,w:r.clientWidth,max:r.scrollWidth-r.clientWidth,
-        snap:getComputedStyle(r).scrollSnapType,
-        offsets:[...r.querySelectorAll(".plate")].map(e=>
-          e.getBoundingClientRect().left-left+s),
-        widths:[...r.querySelectorAll(".plate")].map(e=>e.getBoundingClientRect().width),
-        selected:[...r.querySelectorAll(".plate")].findIndex(e=>e.matches('[aria-current="true"]'))
-      };
-    });
+    const handle=await page.waitForFunction(async({index,previous})=>{
+      const r=document.getElementById("rail"),names=["Fold","Grain","Panel","Edge"];
+      function read(){
+        const left=r.getBoundingClientRect().left,s=r.scrollLeft;
+        const items=[...r.querySelectorAll(".plate")];
+        const offsets=items.map(e=>e.getBoundingClientRect().left-left+s);
+        const q=offsets.map((v,i)=>({i,d:Math.abs(v-s)}))
+          .sort((a,b)=>a.d-b.d||a.i-b.i)[0];
+        return {s,w:r.clientWidth,max:r.scrollWidth-r.clientWidth,
+          snap:getComputedStyle(r).scrollSnapType,offsets,
+          widths:items.map(e=>e.getBoundingClientRect().width),
+          selected:items.findIndex(e=>e.matches('[aria-current="true"]')),q,
+          receipts:Object.fromEntries(["selected","position","target","distance"].map(id=>
+            [id,document.getElementById(id).textContent])),
+          progress:document.getElementById("progress").value};
+      }
+      function ready(g){
+        return g.q.d<1.6&&(index===null||g.q.i===index)&&
+          (previous===null||Math.abs(g.s-previous)>=3)&&g.selected===g.q.i&&
+          g.receipts.selected===(g.q.i+1)+" / "+names[g.q.i]&&
+          g.receipts.position===g.s.toFixed(1)+" px"&&
+          g.receipts.target===g.offsets[g.q.i].toFixed(1)+" px"&&
+          g.receipts.distance===g.q.d.toFixed(1)+" px"&&g.progress===g.q.i+1;
+      }
+      const first=read();if(!ready(first))return false;
+      const since=performance.now();let last=first;
+      do{
+        await new Promise(requestAnimationFrame);last=read();
+        if(!ready(last)||Math.abs(last.s-first.s)>=.1||last.w!==first.w||
+          last.offsets.some((x,i)=>Math.abs(x-first.offsets[i])>=.1))return false;
+      }while(performance.now()-since<200);
+      return last;
+    },{index,previous},{timeout:15000});
+    const g=await handle.jsonValue();await handle.dispose();
     assert.ok(g.snap.includes("x")&&g.snap.includes("mandatory"));
     assert.ok(g.max>0);
     const fractions=[.72,.56,.84,.65];
@@ -83,12 +95,13 @@ async function journey(browser,url,width,motion) {
     assert.ok(Math.abs(g.max-g.offsets[3])<1.6);
     const q=g.offsets.map((v,i)=>({i,d:Math.abs(v-g.s)}))
       .sort((a,b)=>a.d-b.d||a.i-b.i)[0];
-    assert.equal(g.selected,q.i);assert.ok(q.d<1.6);
-    await text("selected",(q.i+1)+" / "+["Fold","Grain","Panel","Edge"][q.i]);
-    await text("position",g.s.toFixed(1)+" px");
-    await text("target",g.offsets[q.i].toFixed(1)+" px");
-    await text("distance",q.d.toFixed(1)+" px");
-    assert.equal(await l("progress").evaluate(e=>e.value),q.i+1);
+    assert.equal(g.selected,q.i);
+    assert.ok(q.d<1.6,JSON.stringify({width,motion,index,g}));
+    assert.equal(g.receipts.selected,(q.i+1)+" / "+["Fold","Grain","Panel","Edge"][q.i]);
+    assert.equal(g.receipts.position,g.s.toFixed(1)+" px");
+    assert.equal(g.receipts.target,g.offsets[q.i].toFixed(1)+" px");
+    assert.equal(g.receipts.distance,q.d.toFixed(1)+" px");
+    assert.equal(g.progress,q.i+1);
     return g;
   }
   async function bookmark(index){
