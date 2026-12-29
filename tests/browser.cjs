@@ -50,7 +50,7 @@ async function journey(browser,url,width,motion) {
   const text=async(id,x)=>assert.equal(await l(id).textContent(),String(x));
   const rail=l("rail");
   async function settled(index=null,previous=null){
-    const handle=await page.waitForFunction(async({index,previous})=>{
+    const g=await page.evaluate(async({index,previous})=>{
       const r=document.getElementById("rail"),names=["Fold","Grain","Panel","Edge"];
       function read(){
         const left=r.getBoundingClientRect().left,s=r.scrollLeft;
@@ -74,16 +74,19 @@ async function journey(browser,url,width,motion) {
           g.receipts.target===g.offsets[g.q.i].toFixed(1)+" px"&&
           g.receipts.distance===g.q.d.toFixed(1)+" px"&&g.progress===g.q.i+1;
       }
-      const first=read();if(!ready(first))return false;
-      const since=performance.now();let last=first;
-      do{
-        await new Promise(requestAnimationFrame);last=read();
-        if(!ready(last)||Math.abs(last.s-first.s)>=.1||last.w!==first.w||
-          last.offsets.some((x,i)=>Math.abs(x-first.offsets[i])>=.1))return false;
-      }while(performance.now()-since<200);
-      return last;
-    },{index,previous},{timeout:15000});
-    const g=await handle.jsonValue();await handle.dispose();
+      const deadline=performance.now()+15000;
+      let first=null,since=0,last=read();
+      while(performance.now()<deadline){
+        last=read();
+        if(!ready(last)){first=null;since=0;}
+        else if(!first||Math.abs(last.s-first.s)>=.1||last.w!==first.w||
+          last.offsets.some((x,i)=>Math.abs(x-first.offsets[i])>=.1)){
+          first=last;since=performance.now();
+        }else if(performance.now()-since>=200)return last;
+        await new Promise(requestAnimationFrame);
+      }
+      throw Error("Native rail did not settle: "+JSON.stringify({index,previous,last}));
+    },{index,previous});
     assert.ok(g.snap.includes("x")&&g.snap.includes("mandatory"));
     assert.ok(g.max>0);
     const fractions=[.72,.56,.84,.65];
